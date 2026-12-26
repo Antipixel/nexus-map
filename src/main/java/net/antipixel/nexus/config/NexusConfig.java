@@ -5,6 +5,8 @@ import net.runelite.client.config.Config;
 import net.runelite.client.config.ConfigGroup;
 import net.runelite.client.config.ConfigItem;
 import net.runelite.client.config.ConfigSection;
+import net.runelite.client.config.Range;
+import net.runelite.client.config.Units;
 
 /**
  * Config options
@@ -20,6 +22,7 @@ public interface NexusConfig extends Config
 	String KEY_TELEPORT_FADE_ANIM = "teleportFade";
 	String KEY_NEIGHBOUR_REGIONS = "showNeighbourRegions";
 	String KEY_OVERWORLD_MODE = "overworldMode";
+	String KEY_MAP_SCALE = "nexusMapScale";
 
 	@ConfigSection(
 		name = "Appearance",
@@ -109,5 +112,20 @@ public interface NexusConfig extends Config
 	default boolean overworldMode()
 	{
 		return false;
+	}
+
+	@ConfigItem(
+		keyName = KEY_MAP_SCALE,
+		name = "Map size",
+		description = "Enlarge the map and buttons when space allows in a resizable layout" +
+			"<br>Keep at 100% if using Zoom Out Nexus",
+		position = 7,
+		section = CONFIG_SECTION_APPEARANCE
+	)
+	@Range(min = 100, max = 200)
+	@Units(Units.PERCENT)
+	default int mapScale()
+	{
+		return 100;
 	}
 }
