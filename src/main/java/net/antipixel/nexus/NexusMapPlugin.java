@@ -32,6 +32,7 @@ import net.runelite.api.gameval.SpriteID;
 import net.runelite.api.events.ClientTick;
 import net.runelite.api.events.MenuOptionClicked;
 import net.runelite.api.events.VarbitChanged;
+import net.runelite.api.events.WidgetClosed;
 import net.runelite.api.events.WidgetLoaded;
 import net.runelite.api.widgets.Widget;
 import net.runelite.api.widgets.WidgetType;
@@ -80,12 +81,6 @@ public class NexusMapPlugin extends Plugin
 	/* Widget dimensions and positions */
 	private static final int TELE_ICON_SIZE = 24;
 	private static final int TELE_OW_ICON_SIZE = 14;
-	private static final int MAP_SECTION_POS_X = 7;
-	private static final int MAP_SECTION_POS_Y = 35;
-	private static final int INDEX_MAP_SPRITE_WIDTH = 478;
-	private static final int INDEX_MAP_SPRITE_HEIGHT = 272;
-	private static final int REGION_MAP_SPRITE_WIDTH = 478;
-	private static final int REGION_MAP_SPRITE_HEIGHT = 272;
 	private static final int MAP_ICON_WIDTH = 50;
 	private static final int MAP_ICON_HEIGHT = 41;
 
@@ -189,6 +184,7 @@ public class NexusMapPlugin extends Plugin
 
 	private UIPage indexPage;
 	private Map<Integer, UIPage> mapPages;
+	private MapLayout mapLayout;
 
 	private FadePulseEffect fadeEffect;
 	private Queue<Runnable> clientTickQueue;
@@ -211,6 +207,11 @@ public class NexusMapPlugin extends Plugin
 	@Subscribe
 	public void onClientTick(ClientTick e)
 	{
+		if (this.mapLayout != null)
+		{
+			this.mapLayout.refresh();
+		}
+
 		// Invoke any queued methods
 		if (!this.clientTickQueue.isEmpty())
 		{
@@ -228,6 +229,9 @@ public class NexusMapPlugin extends Plugin
 	{
 		switch (e.getKey())
 		{
+			case NexusConfig.KEY_MAP_SCALE:
+				this.clientThread.invokeLater(this::updateMapScale);
+				break;
 			case NexusConfig.KEY_TELEPORT_ICON_BORDER:
 				this.clientThread.invokeLater(this::updateIconBorderStyle);
 				break;
@@ -275,6 +279,8 @@ public class NexusMapPlugin extends Plugin
 	@Override
 	protected void shutDown()
 	{
+		this.clientThread.invoke(this::clearMapLayout);
+
 		// Remove the custom sprites
 		this.spriteManager.removeSpriteOverrides(spriteDefinitions);
 
@@ -363,12 +369,40 @@ public class NexusMapPlugin extends Plugin
 	}
 
 	@Subscribe
+	public void onWidgetClosed(WidgetClosed e)
+	{
+		if (e.getGroupId() == GROUP_NEXUS_PORTAL)
+		{
+			this.clearMapLayout();
+		}
+	}
+
+	private void clearMapLayout()
+	{
+		if (this.mapLayout != null)
+		{
+			this.mapLayout.setScale(100);
+			this.mapLayout = null;
+		}
+	}
+
+	private void updateMapScale()
+	{
+		if (this.mapLayout != null)
+		{
+			this.mapLayout.setScale(this.mapEnabled ? this.config.mapScale() : 100);
+		}
+	}
+
+	@Subscribe
 	public void onWidgetLoaded(WidgetLoaded e)
 	{
 		if (e.getGroupId() == GROUP_NEXUS_PORTAL)
 		{
 			// The main window layer
 			Widget window = this.client.getWidget(ID_PORTAL_WINDOW);
+			this.clearMapLayout();
+			this.mapLayout = new MapLayout(window);
 
 			// Builds a list of teleports that are
 			// actually available to the player
@@ -386,12 +420,12 @@ public class NexusMapPlugin extends Plugin
 			this.createTeleportWidgets(window);
 			this.createToggleCheckbox(window);
 
-			this.updateMapState(window);
-
 			this.owHoverWidget = new UIButton(window.createChild(-1, WidgetType.GRAPHIC));
 			this.owHoverWidget.setVisibility(false);
-			this.owHoverWidget.setSize(TELE_ICON_SIZE, TELE_ICON_SIZE);
+			this.mapLayout.add(this.owHoverWidget, 0, 0, TELE_ICON_SIZE, TELE_ICON_SIZE);
 			this.owHoverWidget.setBorder(config.borderStyle());
+
+			this.updateMapState(window);
 		}
 	}
 
@@ -682,8 +716,7 @@ public class NexusMapPlugin extends Plugin
 			// Wrap in UIGraphic, update the size and position to match that of
 			// the backing graphic. Set the sprite to that of the current region
 			UIGraphic graphic = new UIGraphic(regionGraphic);
-			graphic.setPosition(MAP_SECTION_POS_X, MAP_SECTION_POS_Y);
-			graphic.setSize(INDEX_MAP_SPRITE_WIDTH, INDEX_MAP_SPRITE_HEIGHT);
+			this.mapLayout.add(graphic, 0, 0, MapLayout.WIDTH, MapLayout.HEIGHT);
 			graphic.setSprite(regionDef.getIndexSprite());
 
 			this.indexRegionGraphics.put(id, graphic);
@@ -725,8 +758,7 @@ public class NexusMapPlugin extends Plugin
 		// Wrap in UIBUtton, position the component. attach listeners, etc.
 		UIButton button = new UIButton(regionIcon);
 		button.setName(regionDef.getName());
-		button.setPosition(iconDef.getX() + MAP_SECTION_POS_X, iconDef.getY() + MAP_SECTION_POS_Y);
-		button.setSize(MAP_ICON_WIDTH, MAP_ICON_HEIGHT);
+		this.mapLayout.add(button, iconDef.getX(), iconDef.getY(), MAP_ICON_WIDTH, MAP_ICON_HEIGHT);
 		button.setSprites(iconDef.getSpriteStandard(), iconDef.getSpriteHover());
 		// These listeners control the region popping up on the index page. We don't need to do this if the icon is
 		// being used as a neighbour link on a sub page.
@@ -752,8 +784,7 @@ public class NexusMapPlugin extends Plugin
 
 		// Wrap the widget in a UIGraphic
 		this.mapGraphic = new UIGraphic(mapWidget);
-		this.mapGraphic.setPosition(MAP_SECTION_POS_X, MAP_SECTION_POS_Y);
-		this.mapGraphic.setSize(REGION_MAP_SPRITE_WIDTH, REGION_MAP_SPRITE_HEIGHT);
+		this.mapLayout.add(this.mapGraphic, 0, 0, MapLayout.WIDTH, MapLayout.HEIGHT);
 
 		// Add the map graphic to each of the map pages
 		this.mapPages.values().forEach(page -> page.add(this.mapGraphic, COMPONENT_SET_DEFAULT));
@@ -772,8 +803,7 @@ public class NexusMapPlugin extends Plugin
 		// Wrap as a button, set the position, sprite, etc.
 		UIButton backArrowButton = new UIFadeButton(backArrowWidget);
 		backArrowButton.setSprites(SpriteID.GE_BACKBUTTON);
-		backArrowButton.setPosition(MAP_SECTION_POS_X + 6, MAP_SECTION_POS_Y + 6);
-		backArrowButton.setSize(30, 23);
+		this.mapLayout.add(backArrowButton, 6, 6, 30, 23);
 
 		// Assign the callback for the button
 		backArrowButton.addAction(ACTION_TEXT_BACK, this::onBackButtonPressed);
@@ -831,10 +861,7 @@ public class NexusMapPlugin extends Plugin
 				}
 
 				UIButton neighbourButton = createRegionIcon(window, neighbourRegion, false);
-				neighbourButton.setPosition(
-					neighbour.getX() + MAP_SECTION_POS_X,
-					neighbour.getY() + MAP_SECTION_POS_Y
-				);
+				this.mapLayout.move(neighbourButton, neighbour.getX(), neighbour.getY());
 
 				this.mapPages.get(regionId).add(neighbourButton, COMPONENT_SET_SUBREGION_NEIGHBOUR_BUTTONS);
 			}
@@ -876,9 +903,7 @@ public class NexusMapPlugin extends Plugin
 		// Create a button wrapper for the teleport widget. Set the dimensions,
 		// the position and the visibility to hidden
 		UIButton teleportButton = new UIButton(teleportWidget);
-		teleportButton.setSize(iconSize, iconSize);
-		teleportButton.setX(spriteX + MAP_SECTION_POS_X);
-		teleportButton.setY(spriteY + MAP_SECTION_POS_Y);
+		this.mapLayout.add(teleportButton, spriteX, spriteY, iconSize, iconSize);
 		teleportButton.setVisibility(false);
 
 		// If enabled in config, apply fade pulsing effect
@@ -1022,6 +1047,12 @@ public class NexusMapPlugin extends Plugin
 			return;
 		}
 
+		this.updateMapScale();
+		if (this.owHoverWidget != null)
+		{
+			this.owHoverWidget.setVisibility(false);
+		}
+
 		// If the map is enabled, display the custom widgets
 		if (this.mapEnabled)
 		{
@@ -1084,7 +1115,7 @@ public class NexusMapPlugin extends Plugin
 		this.mapEnabled = toggleCheckbox.isEnabled();
 
 		// Update the map state
-		this.updateMapState(client.getWidget(ID_PORTAL_PANEL));
+		this.updateMapState(client.getWidget(ID_PORTAL_WINDOW));
 
 		// *Boop*
 		this.client.playSoundEffect(SoundEffectID.UI_BOOP);
@@ -1099,9 +1130,11 @@ public class NexusMapPlugin extends Plugin
 		// Move the map sprite for this region up by 2 pixels, and
 		// set the opacity to 75% opaque
 		UIGraphic graphic = this.indexRegionGraphics.get(regionID);
-		graphic.setY(MAP_SECTION_POS_Y - 2);
+		if (this.mapLayout != null)
+		{
+			this.mapLayout.move(graphic, 0, -2);
+		}
 		graphic.setOpacity(.75f);
-		graphic.getWidget().revalidate();
 	}
 
 	/**
@@ -1112,9 +1145,11 @@ public class NexusMapPlugin extends Plugin
 	{
 		UIGraphic graphic = this.indexRegionGraphics.get(regionID);
 		// Restore the original position and set back to fully opaque
-		graphic.setY(MAP_SECTION_POS_Y);
+		if (this.mapLayout != null)
+		{
+			this.mapLayout.move(graphic, 0, 0);
+		}
 		graphic.setOpacity(1.0f);
-		graphic.getWidget().revalidate();
 	}
 
 	/**
@@ -1274,7 +1309,7 @@ public class NexusMapPlugin extends Plugin
 	 */
 	private void applyOWHover(TeleportDefinition teleportDefinition, boolean hover)
 	{
-		if (!hover)
+		if (!hover || this.mapLayout == null)
 		{
 			this.owHoverWidget.setVisibility(false);
 			return;
@@ -1286,9 +1321,8 @@ public class NexusMapPlugin extends Plugin
 			teleportDefinition.getEnabledSpriteForDisplay() : teleportDefinition.getDisabledSprite());
 
 		int sizeOffset = (TELE_ICON_SIZE - TELE_OW_ICON_SIZE) / 2;
-		this.owHoverWidget.setX(MAP_SECTION_POS_X + teleportDefinition.getOverworld().getSpriteX() - sizeOffset);
-		this.owHoverWidget.setY(MAP_SECTION_POS_Y + teleportDefinition.getOverworld().getSpriteY() - sizeOffset);
-		this.owHoverWidget.getWidget().revalidate();
+		this.mapLayout.move(this.owHoverWidget, teleportDefinition.getOverworld().getSpriteX() - sizeOffset,
+			teleportDefinition.getOverworld().getSpriteY() - sizeOffset);
 		this.owHoverWidget.setVisibility(true);
 	}
 }
